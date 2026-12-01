@@ -1,0 +1,51 @@
+stages:
+  - test
+  - control
+  - despliegue
+
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+semgrep:
+  stage: test
+  image: semgrep/semgrep
+  script:
+    - semgrep --config reglas-semgrep.yml --config p/javascript --exclude node_modules --json -o semgrep.json .
+  artifacts:
+    paths:
+      - semgrep.json
+    when: always
+
+dependencias:
+  stage: test
+  image: node:20-alpine
+  script:
+    - npm install --package-lock-only --ignore-scripts
+    - npm audit --audit-level=critical
+
+control_seguridad:
+  stage: control
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache jq curl
+  script:
+    - CRITICAS=$(jq '[.results[] | select(.extra.severity=="ERROR")] | length' semgrep.json)
+    - echo "Vulnerabilidades criticas encontradas: $CRITICAS"
+    - |
+      if [ "$CRITICAS" -gt 0 ]; then
+        curl --fail --request POST --header "PRIVATE-TOKEN: $TOKEN_ISSUES" \
+          --data-urlencode "title=Pipeline $CI_PIPELINE_ID con $CRITICAS vulnerabilidades criticas" \
+          --data-urlencode "description=Revisar el artefacto semgrep.json del pipeline $CI_PIPELINE_URL" \
+          --data-urlencode "labels=seguridad,critica" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/issues"
+        exit 1
+      fi
+
+despliegue:
+  stage: despliegue
+  image: alpine:3.20
+  script:
+    - echo "Desplegando en el servidor de pruebas"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
