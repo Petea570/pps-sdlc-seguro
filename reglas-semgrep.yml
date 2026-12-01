@@ -1,0 +1,14 @@
+rules:
+  - id: sql-concatenada-sqlite
+    languages: [javascript]
+    severity: ERROR
+    message: Consulta SQL construida con datos del usuario. Usa parametros con ? en lugar de concatenar.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.run(`...${$X}...`, ...)
+          - pattern: $DB.get(`...${$X}...`, ...)
+          - pattern: $DB.all(`...${$X}...`, ...)
+          - pattern: |
+              $Q = `...${$X}...`;
+              ...
+              $DB.run($Q, ...);
